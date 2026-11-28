@@ -1,0 +1,122 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  CREATOR
+  ADMIN
+}
+
+enum CreatorStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PlatformMode {
+  FREE
+  PAID
+}
+
+enum SimStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RunStatus {
+  DRAFT
+  SUBMITTED
+  GRADED
+}
+
+model User {
+  id                 String        @id @default(cuid())
+  name               String
+  email              String        @unique
+  passwordHash       String
+  role               Role          @default(STUDENT)
+  creatorStatus      CreatorStatus @default(NONE)
+  subscriptionActive Boolean       @default(false)
+  subscriptionEndsAt DateTime?
+  createdAt          DateTime      @default(now())
+
+  simulations Simulation[]
+  runs        Run[]
+}
+
+// Single-row table (id = 1): admin switches the whole platform FREE <-> PAID
+model PlatformSettings {
+  id         Int          @id @default(1)
+  mode       PlatformMode @default(FREE)
+  priceGhs   Int          @default(50)
+  billingDays Int         @default(30)
+  updatedAt  DateTime     @updatedAt
+}
+
+model Subject {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  slug        String       @unique
+  description String?
+  simulations Simulation[]
+}
+
+model Simulation {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  subjectId   String
+  creatorId   String
+  status      SimStatus @default(DRAFT)
+  // PAID mode: free simulations stay open to every signed-in user
+  isFree      Boolean   @default(false)
+  // Structured content: { intro, caseData, questions: [...] }  (see README)
+  content     Json
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  subject   Subject              @relation(fields: [subjectId], references: [id])
+  creator   User                 @relation(fields: [creatorId], references: [id])
+  documents SimulationDocument[]
+  runs      Run[]
+}
+
+model SimulationDocument {
+  id           String     @id @default(cuid())
+  simulationId String
+  filename     String
+  storedName   String
+  mimeType     String
+  size         Int
+  createdAt    DateTime   @default(now())
+  simulation   Simulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+}
+
+model Run {
+  id           String    @id @default(cuid())
+  simulationId String
+  userId       String
+  studentName  String?
+  studentId    String?
+  answers      Json      @default("{}")
+  verified     Json      @default("{}")
+  state        Json      @default("{}")
+  status       RunStatus @default(DRAFT)
+  score        Int?
+  feedback     String?
+  submittedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  simulation Simulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@unique([simulationId, userId])
+}
