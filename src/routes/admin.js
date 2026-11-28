@@ -22,12 +22,13 @@ router.get('/subjects', async (_req, res) => {
 router.use(auth, requireRole('ADMIN'));
 
 router.put('/settings', async (req, res) => {
-  const { mode, priceGhs, billingDays } = req.body || {};
+  const { mode, priceGhs, billingDays, requireInstructorApproval } = req.body || {};
   if (mode && !['FREE', 'PAID'].includes(mode)) return res.status(400).json({ error: 'Invalid mode.' });
   const data = {};
   if (mode) data.mode = mode;
   if (priceGhs !== undefined) data.priceGhs = Math.max(0, Number(priceGhs) || 0);
   if (billingDays !== undefined) data.billingDays = Math.max(1, Number(billingDays) || 30);
+  if (requireInstructorApproval !== undefined) data.requireInstructorApproval = Boolean(requireInstructorApproval);
   const s = await prisma.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
   res.json({ settings: s });
 });

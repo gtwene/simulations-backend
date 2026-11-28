@@ -1,8 +1,10 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../db');
 
-const sign = (user) =>
-  jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+const sign = (user, { rememberMe = false } = {}) =>
+  jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, {
+    expiresIn: rememberMe ? '30d' : '1d'
+  });
 
 // Every visitor must sign in, so all protected routes use `auth`.
 async function auth(req, res, next) {

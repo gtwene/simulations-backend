@@ -40,12 +40,15 @@ model User {
   id                 String        @id @default(cuid())
   name               String
   email              String        @unique
+  phone              String?
   passwordHash       String
   role               Role          @default(STUDENT)
   creatorStatus      CreatorStatus @default(NONE)
-  subscriptionActive Boolean       @default(false)
-  subscriptionEndsAt DateTime?
-  createdAt          DateTime      @default(now())
+  subscriptionActive  Boolean       @default(false)
+  subscriptionEndsAt  DateTime?
+  resetTokenHash      String?
+  resetTokenExpiresAt DateTime?
+  createdAt           DateTime      @default(now())
 
   simulations Simulation[]
   runs        Run[]
@@ -53,11 +56,12 @@ model User {
 
 // Single-row table (id = 1): admin switches the whole platform FREE <-> PAID
 model PlatformSettings {
-  id         Int          @id @default(1)
-  mode       PlatformMode @default(FREE)
-  priceGhs   Int          @default(50)
-  billingDays Int         @default(30)
-  updatedAt  DateTime     @updatedAt
+  id                        Int          @id @default(1)
+  mode                      PlatformMode @default(FREE)
+  priceGhs                  Int          @default(50)
+  billingDays               Int          @default(30)
+  requireInstructorApproval Boolean      @default(false)
+  updatedAt                 DateTime     @updatedAt
 }
 
 model Subject {
