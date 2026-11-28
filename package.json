@@ -4,6 +4,8 @@
   "private": true,
   "main": "src/server.js",
   "scripts": {
+    "postinstall": "prisma generate",
+    "build": "prisma generate && prisma db push",
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "seed": "node prisma/seed.js",
@@ -18,9 +20,8 @@
     "express-rate-limit": "^7.4.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^2.5.0"
-  },
-  "devDependencies": {
+    "multer": "^2.5.0",
     "prisma": "^5.22.0"
-  }
+  },
+  "devDependencies": {}
 }
