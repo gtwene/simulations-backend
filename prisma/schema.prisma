@@ -50,8 +50,9 @@ model User {
   resetTokenExpiresAt DateTime?
   createdAt           DateTime      @default(now())
 
-  simulations Simulation[]
-  runs        Run[]
+  simulations  Simulation[]
+  runs         Run[]        @relation("RunAuthor")
+  receivedRuns Run[]        @relation("RunRecipient")
 }
 
 // Single-row table (id = 1): admin switches the whole platform FREE <-> PAID
@@ -104,23 +105,29 @@ model SimulationDocument {
 }
 
 model Run {
-  id           String    @id @default(cuid())
-  simulationId String
-  userId       String
-  studentName  String?
-  studentId    String?
-  answers      Json      @default("{}")
-  verified     Json      @default("{}")
-  state        Json      @default("{}")
-  status       RunStatus @default(DRAFT)
-  score        Int?
-  feedback     String?
-  submittedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  simulationId   String
+  userId         String
+  recipientId    String?
+  recipientName  String?
+  recipientEmail String?
+  attemptNumber  Int       @default(1)
+  studentName    String?
+  studentId      String?
+  answers        Json      @default("{}")
+  verified       Json      @default("{}")
+  state          Json      @default("{}")
+  status         RunStatus @default(DRAFT)
+  score          Int?
+  feedback       String?
+  submittedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   simulation Simulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
-  user       User       @relation(fields: [userId], references: [id])
+  user       User       @relation("RunAuthor", fields: [userId], references: [id])
+  recipient  User?      @relation("RunRecipient", fields: [recipientId], references: [id])
 
-  @@unique([simulationId, userId])
+  @@index([simulationId, userId])
+  @@index([recipientId])
 }
