@@ -553,13 +553,13 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
     }
 
     if (!forceSubmit) {
-      const missing = targets.filter((item) => {
+      const answeredCount = targets.filter((item) => {
         const val = answers[item.key];
-        return val === undefined || val === null || String(val).trim() === '';
-      });
-      if (missing.length > 0) {
+        return val !== undefined && val !== null && String(val).trim() !== '';
+      }).length;
+      if (answeredCount === 0) {
         return res.status(400).json({
-          error: `Please answer all ${targets.length} test questions before submitting (${missing.length} remaining).`
+          error: 'Please answer at least 1 question before submitting.'
         });
       }
     }
@@ -659,6 +659,38 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         scoreText: `${correct}/${total}`,
         autoReason,
         breakdown
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Inspect a specific submitted run (for author, chosen lecturer/colleague recipient, creator, or admin)
+router.get('/runs/:runId', auth, async (req, res, next) => {
+  try {
+    const run = await prisma.run.findUnique({
+      where: { id: req.params.runId },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        recipient: { select: { id: true, name: true, email: true } },
+        simulation: { include: { subject: true } }
+      }
+    });
+    if (!run) return res.status(404).json({ error: 'Submission not found.' });
+    const allowed =
+      req.user.role === 'ADMIN' ||
+      run.userId === req.user.id ||
+      run.recipientId === req.user.id ||
+      run.simulation.creatorId === req.user.id;
+    if (!allowed) return res.status(403).json({ error: 'Not allowed.' });
+
+    const reveal = req.user.role === 'ADMIN' || run.simulation.creatorId === req.user.id;
+    res.json({
+      run,
+      simulation: {
+        ...run.simulation,
+        content: sanitizeForStudent(run.simulation.content, reveal)
       }
     });
   } catch (err) {
