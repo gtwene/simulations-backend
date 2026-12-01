@@ -18,11 +18,16 @@ function sanitizeForStudent(content, revealSolutions = false) {
   const copy = JSON.parse(JSON.stringify(content));
   stripQuestions(copy.questions);
   stripQuestions(copy.auditLab?.questions);
+  stripQuestions(copy.gradedTest?.questions);
   return copy;
 }
 
 function findTarget(content, qId, sId, tId) {
-  const all = [...(content?.questions || []), ...(content?.auditLab?.questions || [])];
+  const all = [
+    ...(content?.questions || []),
+    ...(content?.auditLab?.questions || []),
+    ...(content?.gradedTest?.questions || [])
+  ];
   const q = all.find((x) => x.id === qId);
   const s = q?.subQuestions?.find((x) => x.id === sId);
   const t = s?.targets?.find((x) => x.id === tId);

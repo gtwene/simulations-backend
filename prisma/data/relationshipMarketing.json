@@ -2786,5 +2786,272 @@
         ]
       }
     ]
+  },
+  "gradedTest": {
+    "title": "Relationship Marketing — Graded Assessment Test",
+    "instructions": "Answer all 10 questions below independently. Verification is disabled during the test — submit all answers at once to receive your automatic grade (e.g. 8/10).",
+    "questions": [
+      {
+        "id": "gt-q1",
+        "questionNumber": 1,
+        "title": "Market Share (Revenue Value)",
+        "scenario": "Accra Fresh Beverages generated GH₵12,000,000 in annual revenue out of a total industry revenue of GH₵48,000,000.",
+        "subQuestions": [
+          {
+            "id": "gt-q1-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate Accra Fresh Beverages monetary value market share (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Value Market Share (%)",
+                "unit": "%",
+                "expectedValue": 25,
+                "altValues": [
+                  0.25
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q2",
+        "questionNumber": 2,
+        "title": "Sales Growth Rate",
+        "scenario": "A Kumasi retail chain increased annual sales from GH₵800,000 in Year 1 to GH₵960,000 in Year 2.",
+        "subQuestions": [
+          {
+            "id": "gt-q2-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Compute the year-on-year sales growth rate (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Sales Growth Rate (%)",
+                "unit": "%",
+                "expectedValue": 20,
+                "altValues": [
+                  0.2
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q3",
+        "questionNumber": 3,
+        "title": "Customer Acquisition Rate",
+        "scenario": "A commercial bank targeted 5,000 prospects in a mobile savings campaign and converted 900 into new account holders.",
+        "subQuestions": [
+          {
+            "id": "gt-q3-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate the Customer Acquisition Rate (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Acquisition Rate (%)",
+                "unit": "%",
+                "expectedValue": 18,
+                "altValues": [
+                  0.18
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q4",
+        "questionNumber": 4,
+        "title": "Customer Acquisition Cost (CAC)",
+        "scenario": "A fintech startup spent GH₵45,000 on digital marketing and acquired 750 new active customers.",
+        "subQuestions": [
+          {
+            "id": "gt-q4-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Determine the Customer Acquisition Cost (CAC) in GH₵.",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "CAC (GH₵)",
+                "unit": "GHS",
+                "expectedValue": 60
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q5",
+        "questionNumber": 5,
+        "title": "Observation-Period AIPT",
+        "scenario": "Over a 180-day observation window, a loyal customer completed 6 separate purchases.",
+        "subQuestions": [
+          {
+            "id": "gt-q5-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate the Average Inter-Purchase Time (AIPT) in days.",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "AIPT (days)",
+                "unit": "days",
+                "expectedValue": 30
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q6",
+        "questionNumber": 6,
+        "title": "Customer Retention Rate (CRR)",
+        "scenario": "A telecom operator started the year with 20,000 subscribers, added 4,000 new subscribers, and ended the year with 21,000 total subscribers.",
+        "subQuestions": [
+          {
+            "id": "gt-q6-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Compute the Customer Retention Rate (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Retention Rate (%)",
+                "unit": "%",
+                "expectedValue": 85,
+                "altValues": [
+                  0.85
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q7",
+        "questionNumber": 7,
+        "title": "Customer Defection (Churn) Rate",
+        "scenario": "Based on a verified Customer Retention Rate of 85% for the period.",
+        "subQuestions": [
+          {
+            "id": "gt-q7-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate the Customer Defection / Churn Rate (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Defection Rate (%)",
+                "unit": "%",
+                "expectedValue": 15,
+                "altValues": [
+                  0.15
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q8",
+        "questionNumber": 8,
+        "title": "Cumulative Survival Rate (Year 2)",
+        "scenario": "A cohort has a Year 1 survival rate (SR1) of 0.80 and a Year 2 retention rate (RR2) of 0.75.",
+        "subQuestions": [
+          {
+            "id": "gt-q8-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Compute the Year 2 Cumulative Survival Rate (SR2 as a decimal).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Year 2 Survival Rate (SR2)",
+                "unit": "",
+                "expectedValue": 0.6,
+                "altValues": [
+                  60
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q9",
+        "questionNumber": 9,
+        "title": "Expected Customer Lifetime Duration",
+        "scenario": "A subscription service has a steady annual defection rate (DR) of 0.25 (25%).",
+        "subQuestions": [
+          {
+            "id": "gt-q9-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate the expected customer lifetime duration in years.",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Expected Lifetime (years)",
+                "unit": "years",
+                "expectedValue": 4
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "gt-q10",
+        "questionNumber": 10,
+        "title": "Share of Wallet (SOW)",
+        "scenario": "A household spends GH₵3,000 annually in the grocery category, of which GH₵1,050 is spent at your supermarket chain.",
+        "subQuestions": [
+          {
+            "id": "gt-q10-a",
+            "label": "a",
+            "type": "CALCULATION",
+            "points": 10,
+            "decimalPlaces": 2,
+            "prompt": "Calculate your supermarket chain Share of Wallet (%).",
+            "targets": [
+              {
+                "id": "t1",
+                "label": "Share of Wallet (%)",
+                "unit": "%",
+                "expectedValue": 35,
+                "altValues": [
+                  0.35
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

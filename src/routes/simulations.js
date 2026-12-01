@@ -440,4 +440,136 @@ router.put('/runs/:runId/grade', auth, requireApprovedCreator, async (req, res, 
   }
 });
 
+// Auto-grade a full Graded Test submitted all at once (no prior verify step)
+router.post('/:id/test-submit', auth, async (req, res, next) => {
+  try {
+    const { answers = {}, workings = {}, studentName, studentId, recipientId, recipientEmail } = req.body || {};
+    const sim = await prisma.simulation.findUnique({
+      where: { id: req.params.id },
+      include: { creator: { select: { id: true, name: true, email: true } } }
+    });
+    if (!sim || !(await hasAccess(req.user, sim))) {
+      return res.status(403).json({ error: 'Not allowed.' });
+    }
+
+    const testQuestions = sim.content?.gradedTest?.questions || [];
+    if (testQuestions.length === 0) {
+      return res.status(400).json({ error: 'This simulation does not have a Graded Test configured.' });
+    }
+
+    const targets = [];
+    for (const q of testQuestions) {
+      for (const s of q.subQuestions || []) {
+        if (s.type !== 'CALCULATION') continue;
+        for (const t of s.targets || []) {
+          targets.push({ q, s, t, key: `${q.id}::${s.id}::${t.id}` });
+        }
+      }
+    }
+
+    const missing = targets.filter((item) => {
+      const val = answers[item.key];
+      return val === undefined || val === null || String(val).trim() === '';
+    });
+    if (missing.length > 0) {
+      return res.status(400).json({
+        error: `Please answer all ${targets.length} test questions before submitting (${missing.length} remaining).`
+      });
+    }
+
+    const verifiedMap = {};
+    const breakdown = [];
+    let correct = 0;
+
+    for (const { q, s, t, key } of targets) {
+      const submittedValue = String(answers[key] ?? '').trim();
+      const isCorrect = checkNumeric(submittedValue, t.expectedValue, s.decimalPlaces ?? 2, {
+        altValues: t.altValues,
+        tolerance: s.tolerance
+      });
+      if (isCorrect) correct += 1;
+      verifiedMap[key] = { isCorrect };
+      breakdown.push({
+        key,
+        questionNumber: q.questionNumber,
+        questionTitle: q.title,
+        label: t.label || s.prompt,
+        unit: t.unit || '',
+        submittedValue,
+        expectedValue: t.expectedValue,
+        isCorrect
+      });
+    }
+
+    const total = targets.length;
+    const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+
+    let resolvedRecipient = null;
+    let finalRecipientEmail = null;
+    let finalRecipientName = null;
+    if (recipientId) {
+      resolvedRecipient = await prisma.user.findUnique({
+        where: { id: String(recipientId) },
+        select: { id: true, name: true, email: true }
+      });
+    } else if (recipientEmail && String(recipientEmail).trim()) {
+      const cleanEmail = String(recipientEmail).toLowerCase().trim();
+      resolvedRecipient = await prisma.user.findUnique({
+        where: { email: cleanEmail },
+        select: { id: true, name: true, email: true }
+      });
+      finalRecipientEmail = cleanEmail;
+      finalRecipientName = resolvedRecipient?.name || cleanEmail;
+    }
+    if (!resolvedRecipient && !finalRecipientEmail && sim.creator) {
+      resolvedRecipient = sim.creator;
+    }
+    if (resolvedRecipient) {
+      finalRecipientEmail = resolvedRecipient.email;
+      finalRecipientName = resolvedRecipient.name;
+    }
+
+    const priorCount = await prisma.run.count({
+      where: { simulationId: sim.id, userId: req.user.id, status: { in: ['SUBMITTED', 'GRADED'] } }
+    });
+
+    const gradedRun = await prisma.run.create({
+      data: {
+        simulationId: sim.id,
+        userId: req.user.id,
+        recipientId: resolvedRecipient?.id || null,
+        recipientName: finalRecipientName,
+        recipientEmail: finalRecipientEmail,
+        attemptNumber: priorCount + 1,
+        studentName: (studentName || req.user.name).trim(),
+        studentId: studentId ? String(studentId).trim() : null,
+        answers,
+        verified: verifiedMap,
+        state: {
+          mode: 'GRADED_TEST',
+          workings,
+          testResult: { correct, total, percentage, scoreText: `${correct}/${total}` }
+        },
+        status: 'GRADED',
+        score: percentage,
+        feedback: `Graded Test: ${correct}/${total} (${percentage}%)`,
+        submittedAt: new Date()
+      }
+    });
+
+    res.json({
+      run: gradedRun,
+      result: {
+        correct,
+        total,
+        percentage,
+        scoreText: `${correct}/${total}`,
+        breakdown
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;
