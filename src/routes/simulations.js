@@ -678,10 +678,12 @@ router.get('/runs/:runId', auth, async (req, res, next) => {
       }
     });
     if (!run) return res.status(404).json({ error: 'Submission not found.' });
+    const userEmail = (req.user.email || '').toLowerCase();
     const allowed =
       req.user.role === 'ADMIN' ||
       run.userId === req.user.id ||
       run.recipientId === req.user.id ||
+      (run.recipientEmail && run.recipientEmail.toLowerCase() === userEmail) ||
       run.simulation.creatorId === req.user.id;
     if (!allowed) return res.status(403).json({ error: 'Not allowed.' });
 
