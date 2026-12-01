@@ -44,6 +44,7 @@ model User {
   passwordHash       String
   role               Role          @default(STUDENT)
   creatorStatus      CreatorStatus @default(NONE)
+  canManageTestTimer Boolean       @default(false)
   subscriptionActive  Boolean       @default(false)
   subscriptionEndsAt  DateTime?
   resetTokenHash      String?
@@ -62,6 +63,7 @@ model PlatformSettings {
   priceGhs                  Int          @default(50)
   billingDays               Int          @default(30)
   requireInstructorApproval Boolean      @default(false)
+  defaultTestDurationMins   Int          @default(30)
   updatedAt                 DateTime     @updatedAt
 }
 
@@ -81,7 +83,8 @@ model Simulation {
   creatorId   String
   status      SimStatus @default(DRAFT)
   // PAID mode: free simulations stay open to every signed-in user
-  isFree      Boolean   @default(false)
+  isFree           Boolean   @default(false)
+  testDurationMins Int?
   // Structured content: { intro, caseData, questions: [...] }  (see README)
   content     Json
   createdAt   DateTime  @default(now())
@@ -120,6 +123,8 @@ model Run {
   status         RunStatus @default(DRAFT)
   score          Int?
   feedback       String?
+  testLocked     Boolean   @default(false)
+  allowRetake    Boolean   @default(false)
   submittedAt    DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

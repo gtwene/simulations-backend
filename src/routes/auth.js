@@ -14,6 +14,7 @@ const publicUser = (u) => ({
   phone: u.phone || null,
   role: u.role,
   creatorStatus: u.creatorStatus,
+  canManageTestTimer: Boolean(u.canManageTestTimer),
   subscriptionActive: u.subscriptionActive,
   subscriptionEndsAt: u.subscriptionEndsAt
 });

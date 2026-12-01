@@ -22,13 +22,16 @@ router.get('/subjects', async (_req, res) => {
 router.use(auth, requireRole('ADMIN'));
 
 router.put('/settings', async (req, res) => {
-  const { mode, priceGhs, billingDays, requireInstructorApproval } = req.body || {};
+  const { mode, priceGhs, billingDays, requireInstructorApproval, defaultTestDurationMins } = req.body || {};
   if (mode && !['FREE', 'PAID'].includes(mode)) return res.status(400).json({ error: 'Invalid mode.' });
   const data = {};
   if (mode) data.mode = mode;
   if (priceGhs !== undefined) data.priceGhs = Math.max(0, Number(priceGhs) || 0);
   if (billingDays !== undefined) data.billingDays = Math.max(1, Number(billingDays) || 30);
   if (requireInstructorApproval !== undefined) data.requireInstructorApproval = Boolean(requireInstructorApproval);
+  if (defaultTestDurationMins !== undefined) {
+    data.defaultTestDurationMins = Math.max(1, Math.min(240, Number(defaultTestDurationMins) || 30));
+  }
   const s = await prisma.platformSettings.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
   res.json({ settings: s });
 });
@@ -60,16 +63,26 @@ router.get('/creators', async (_req, res) => {
   const creators = await prisma.user.findMany({
     where: { role: 'CREATOR' },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, name: true, email: true, creatorStatus: true, createdAt: true, _count: { select: { simulations: true } } }
+    select: {
+      id: true, name: true, email: true, creatorStatus: true, canManageTestTimer: true,
+      createdAt: true, _count: { select: { simulations: true } }
+    }
   });
   res.json({ creators });
 });
 
 router.put('/creators/:id', async (req, res) => {
-  const { status } = req.body || {};
-  if (!['APPROVED', 'REJECTED', 'PENDING'].includes(status)) return res.status(400).json({ error: 'Invalid status.' });
-  const user = await prisma.user.update({ where: { id: req.params.id }, data: { creatorStatus: status } });
-  res.json({ user: { id: user.id, creatorStatus: user.creatorStatus } });
+  const { status, canManageTestTimer } = req.body || {};
+  const data = {};
+  if (status !== undefined) {
+    if (!['APPROVED', 'REJECTED', 'PENDING'].includes(status)) return res.status(400).json({ error: 'Invalid status.' });
+    data.creatorStatus = status;
+  }
+  if (canManageTestTimer !== undefined) {
+    data.canManageTestTimer = Boolean(canManageTestTimer);
+  }
+  const user = await prisma.user.update({ where: { id: req.params.id }, data });
+  res.json({ user: { id: user.id, creatorStatus: user.creatorStatus, canManageTestTimer: user.canManageTestTimer } });
 });
 
 // Manually grant/revoke a student's paid access (until online payments are wired in)

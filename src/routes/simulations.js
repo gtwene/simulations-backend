@@ -269,13 +269,35 @@ router.get('/:id', auth, async (req, res, next) => {
 
     const targets = getTargetKeys(sim.content);
     const history = historyRows.map((r) => attachAutoScore(r, targets));
-    const reveal = canManage(req.user, sim) || history.length > 0;
+    const reveal = canManage(req.user, sim);
+
+    const settings = await prisma.platformSettings.findUnique({ where: { id: 1 } });
+    const durationMins = sim.testDurationMins || settings?.defaultTestDurationMins || 30;
+    const latestTestRun = historyRows.find((r) => r.state?.mode === 'GRADED_TEST') || null;
+    const testLocked = Boolean(latestTestRun && latestTestRun.testLocked && !latestTestRun.allowRetake);
+    const canRegulateTimer =
+      req.user.role === 'ADMIN' ||
+      (req.user.role === 'CREATOR' && req.user.canManageTestTimer && sim.creatorId === req.user.id);
 
     res.json({
       simulation: { ...sim, content: sanitizeForStudent(sim.content, reveal) },
       run: draftRun,
       history,
-      solutionsUnlocked: reveal
+      solutionsUnlocked: reveal,
+      testConfig: {
+        durationMins,
+        canRegulateTimer,
+        locked: testLocked,
+        latestTestRun: latestTestRun
+          ? {
+              id: latestTestRun.id,
+              score: latestTestRun.score,
+              feedback: latestTestRun.feedback,
+              submittedAt: latestTestRun.submittedAt,
+              testResult: latestTestRun.state?.testResult || null
+            }
+          : null
+      }
     });
   } catch (err) {
     next(err);
@@ -440,16 +462,79 @@ router.put('/runs/:runId/grade', auth, requireApprovedCreator, async (req, res, 
   }
 });
 
+// Admin or delegated lecturer updates a simulation's Graded Test duration (minutes)
+router.put('/:id/test-timer', auth, async (req, res, next) => {
+  try {
+    const sim = await prisma.simulation.findUnique({ where: { id: req.params.id } });
+    if (!sim) return res.status(404).json({ error: 'Simulation not found.' });
+    const allowed =
+      req.user.role === 'ADMIN' ||
+      (req.user.role === 'CREATOR' && req.user.canManageTestTimer && sim.creatorId === req.user.id);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Only Admin or a delegated Lecturer can regulate the test timer.' });
+    }
+    const mins = Math.max(1, Math.min(240, Number(req.body?.durationMins) || 30));
+    const updated = await prisma.simulation.update({
+      where: { id: sim.id },
+      data: { testDurationMins: mins }
+    });
+    res.json({ testDurationMins: updated.testDurationMins });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin or simulation lecturer unlocks a locked Graded Test so a student can retake / submit again
+router.put('/runs/:runId/allow-retake', auth, async (req, res, next) => {
+  try {
+    const run = await prisma.run.findUnique({ where: { id: req.params.runId }, include: { simulation: true } });
+    if (!run) return res.status(404).json({ error: 'Submission not found.' });
+    const allowed =
+      req.user.role === 'ADMIN' ||
+      (req.user.role === 'CREATOR' && (run.simulation.creatorId === req.user.id || run.recipientId === req.user.id));
+    if (!allowed) return res.status(403).json({ error: 'Not allowed.' });
+
+    const updated = await prisma.run.update({
+      where: { id: run.id },
+      data: { allowRetake: true, testLocked: false }
+    });
+    res.json({ run: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Auto-grade a full Graded Test submitted all at once (no prior verify step)
 router.post('/:id/test-submit', auth, async (req, res, next) => {
   try {
-    const { answers = {}, workings = {}, studentName, studentId, recipientId, recipientEmail } = req.body || {};
+    const {
+      answers = {},
+      workings = {},
+      studentName,
+      studentId,
+      recipientId,
+      recipientEmail,
+      forceSubmit = false,
+      autoReason = null
+    } = req.body || {};
     const sim = await prisma.simulation.findUnique({
       where: { id: req.params.id },
       include: { creator: { select: { id: true, name: true, email: true } } }
     });
     if (!sim || !(await hasAccess(req.user, sim))) {
       return res.status(403).json({ error: 'Not allowed.' });
+    }
+
+    // Enforce lock: student cannot retake/resubmit until Admin or Lecturer unlocks
+    const priorTestRuns = await prisma.run.findMany({
+      where: { simulationId: sim.id, userId: req.user.id, status: { in: ['SUBMITTED', 'GRADED'] } },
+      orderBy: { submittedAt: 'desc' }
+    });
+    const latestTest = priorTestRuns.find((r) => r.state?.mode === 'GRADED_TEST');
+    if (latestTest && latestTest.testLocked && !latestTest.allowRetake) {
+      return res.status(403).json({
+        error: 'Your test is locked after submission. Ask your Admin or Lecturer to allow a retake.'
+      });
     }
 
     const testQuestions = sim.content?.gradedTest?.questions || [];
@@ -467,14 +552,16 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
       }
     }
 
-    const missing = targets.filter((item) => {
-      const val = answers[item.key];
-      return val === undefined || val === null || String(val).trim() === '';
-    });
-    if (missing.length > 0) {
-      return res.status(400).json({
-        error: `Please answer all ${targets.length} test questions before submitting (${missing.length} remaining).`
+    if (!forceSubmit) {
+      const missing = targets.filter((item) => {
+        const val = answers[item.key];
+        return val === undefined || val === null || String(val).trim() === '';
       });
+      if (missing.length > 0) {
+        return res.status(400).json({
+          error: `Please answer all ${targets.length} test questions before submitting (${missing.length} remaining).`
+        });
+      }
     }
 
     const verifiedMap = {};
@@ -483,7 +570,7 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
 
     for (const { q, s, t, key } of targets) {
       const submittedValue = String(answers[key] ?? '').trim();
-      const isCorrect = checkNumeric(submittedValue, t.expectedValue, s.decimalPlaces ?? 2, {
+      const isCorrect = submittedValue !== '' && checkNumeric(submittedValue, t.expectedValue, s.decimalPlaces ?? 2, {
         altValues: t.altValues,
         tolerance: s.tolerance
       });
@@ -495,7 +582,7 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         questionTitle: q.title,
         label: t.label || s.prompt,
         unit: t.unit || '',
-        submittedValue,
+        submittedValue: submittedValue || '—',
         expectedValue: t.expectedValue,
         isCorrect
       });
@@ -529,9 +616,12 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
       finalRecipientName = resolvedRecipient.name;
     }
 
-    const priorCount = await prisma.run.count({
-      where: { simulationId: sim.id, userId: req.user.id, status: { in: ['SUBMITTED', 'GRADED'] } }
-    });
+    const reasonLabel =
+      autoReason === 'TIME_UP'
+        ? ' (Auto-submitted: Time expired)'
+        : autoReason === 'LEFT_EXAM'
+        ? ' (Auto-submitted: Left exam page/tab)'
+        : '';
 
     const gradedRun = await prisma.run.create({
       data: {
@@ -540,7 +630,7 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         recipientId: resolvedRecipient?.id || null,
         recipientName: finalRecipientName,
         recipientEmail: finalRecipientEmail,
-        attemptNumber: priorCount + 1,
+        attemptNumber: priorTestRuns.length + 1,
         studentName: (studentName || req.user.name).trim(),
         studentId: studentId ? String(studentId).trim() : null,
         answers,
@@ -548,11 +638,14 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         state: {
           mode: 'GRADED_TEST',
           workings,
+          autoReason,
           testResult: { correct, total, percentage, scoreText: `${correct}/${total}` }
         },
         status: 'GRADED',
         score: percentage,
-        feedback: `Graded Test: ${correct}/${total} (${percentage}%)`,
+        feedback: `Graded Test: ${correct}/${total} (${percentage}%)${reasonLabel}`,
+        testLocked: true,
+        allowRetake: false,
         submittedAt: new Date()
       }
     });
@@ -564,6 +657,7 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         total,
         percentage,
         scoreText: `${correct}/${total}`,
+        autoReason,
         breakdown
       }
     });
