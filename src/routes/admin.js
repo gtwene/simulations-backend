@@ -108,4 +108,23 @@ router.get('/users', async (req, res) => {
   res.json({ users });
 });
 
+router.get('/graded-tests', async (_req, res) => {
+  const runs = await prisma.run.findMany({
+    where: { status: { in: ['SUBMITTED', 'GRADED'] } },
+    orderBy: { submittedAt: 'desc' },
+    take: 150,
+    include: {
+      user: { select: { id: true, name: true, email: true } },
+      simulation: { select: { id: true, title: true } }
+    }
+  });
+  const gradedTests = runs.filter(
+    (r) =>
+      r.state?.mode === 'GRADED_TEST' ||
+      Boolean(r.state?.testResult) ||
+      String(r.feedback || '').startsWith('Graded Test:')
+  );
+  res.json({ runs: gradedTests });
+});
+
 module.exports = router;

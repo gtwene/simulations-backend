@@ -700,4 +700,20 @@ router.get('/runs/:runId', auth, async (req, res, next) => {
   }
 });
 
+// Admin (or the simulation's owner) permanently deletes a submission so the student can submit again
+router.delete('/runs/:runId', auth, async (req, res, next) => {
+  try {
+    const run = await prisma.run.findUnique({ where: { id: req.params.runId }, include: { simulation: true } });
+    if (!run) return res.status(404).json({ error: 'Submission not found.' });
+    const allowed =
+      req.user.role === 'ADMIN' ||
+      (req.user.role === 'CREATOR' && run.simulation.creatorId === req.user.id);
+    if (!allowed) return res.status(403).json({ error: 'Only an Admin or the simulation lecturer can delete a submission.' });
+    await prisma.run.delete({ where: { id: run.id } });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;
