@@ -186,6 +186,36 @@ router.put('/:id', auth, requireApprovedCreator, async (req, res, next) => {
   }
 });
 
+// Clear all submissions from the logged-in user's "Submitted to Me" inbox (preserves student history)
+router.delete('/received', auth, async (req, res, next) => {
+  try {
+    await prisma.run.updateMany({
+      where: { recipientId: req.user.id },
+      data: { recipientId: null }
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Clear a single submission from the logged-in user's "Submitted to Me" inbox
+router.delete('/received/:runId', auth, async (req, res, next) => {
+  try {
+    const run = await prisma.run.findUnique({ where: { id: req.params.runId } });
+    if (!run || run.recipientId !== req.user.id) {
+      return res.status(404).json({ error: 'Received submission not found.' });
+    }
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { recipientId: null }
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.delete('/:id', auth, requireApprovedCreator, async (req, res, next) => {
   try {
     const sim = await prisma.simulation.findUnique({ where: { id: req.params.id }, include: { documents: true } });
@@ -710,36 +740,6 @@ router.delete('/runs/:runId', auth, async (req, res, next) => {
       (req.user.role === 'CREATOR' && run.simulation.creatorId === req.user.id);
     if (!allowed) return res.status(403).json({ error: 'Only an Admin or the simulation lecturer can delete a submission.' });
     await prisma.run.delete({ where: { id: run.id } });
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Clear all submissions from the logged-in user's "Submitted to Me" inbox (preserves student history)
-router.delete('/received', auth, async (req, res, next) => {
-  try {
-    await prisma.run.updateMany({
-      where: { recipientId: req.user.id },
-      data: { recipientId: null }
-    });
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// Clear a single submission from the logged-in user's "Submitted to Me" inbox
-router.delete('/received/:runId', auth, async (req, res, next) => {
-  try {
-    const run = await prisma.run.findUnique({ where: { id: req.params.runId } });
-    if (!run || run.recipientId !== req.user.id) {
-      return res.status(404).json({ error: 'Received submission not found.' });
-    }
-    await prisma.run.update({
-      where: { id: run.id },
-      data: { recipientId: null }
-    });
     res.json({ ok: true });
   } catch (err) {
     next(err);
