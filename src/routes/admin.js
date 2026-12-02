@@ -108,6 +108,27 @@ router.get('/users', async (req, res) => {
   res.json({ users });
 });
 
+router.delete('/users/:id', async (req, res, next) => {
+  try {
+    const targetId = req.params.id;
+    if (targetId === req.user.id) {
+      return res.status(400).json({ error: 'You cannot delete your own admin account.' });
+    }
+    const existing = await prisma.user.findUnique({ where: { id: targetId } });
+    if (!existing) return res.status(404).json({ error: 'User not found.' });
+
+    await prisma.$transaction([
+      prisma.run.updateMany({ where: { recipientId: targetId }, data: { recipientId: null } }),
+      prisma.run.deleteMany({ where: { userId: targetId } }),
+      prisma.simulation.updateMany({ where: { creatorId: targetId }, data: { creatorId: req.user.id } }),
+      prisma.user.delete({ where: { id: targetId } })
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/graded-tests', async (_req, res) => {
   const runs = await prisma.run.findMany({
     where: { status: { in: ['SUBMITTED', 'GRADED'] } },
