@@ -716,4 +716,34 @@ router.delete('/runs/:runId', auth, async (req, res, next) => {
   }
 });
 
+// Clear all submissions from the logged-in user's "Submitted to Me" inbox (preserves student history)
+router.delete('/received', auth, async (req, res, next) => {
+  try {
+    await prisma.run.updateMany({
+      where: { recipientId: req.user.id },
+      data: { recipientId: null }
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Clear a single submission from the logged-in user's "Submitted to Me" inbox
+router.delete('/received/:runId', auth, async (req, res, next) => {
+  try {
+    const run = await prisma.run.findUnique({ where: { id: req.params.runId } });
+    if (!run || run.recipientId !== req.user.id) {
+      return res.status(404).json({ error: 'Received submission not found.' });
+    }
+    await prisma.run.update({
+      where: { id: run.id },
+      data: { recipientId: null }
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;
