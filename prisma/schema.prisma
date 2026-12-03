@@ -64,6 +64,7 @@ model PlatformSettings {
   billingDays               Int          @default(30)
   requireInstructorApproval Boolean      @default(false)
   defaultTestDurationMins   Int          @default(30)
+  defaultMaxRounds          Int          @default(5)
   updatedAt                 DateTime     @updatedAt
 }
 

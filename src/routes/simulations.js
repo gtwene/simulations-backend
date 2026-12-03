@@ -314,6 +314,7 @@ router.get('/:id', auth, async (req, res, next) => {
       run: draftRun,
       history,
       solutionsUnlocked: reveal,
+      maxGameRounds: settings?.defaultMaxRounds || 5,
       testConfig: {
         durationMins,
         canRegulateTimer,
