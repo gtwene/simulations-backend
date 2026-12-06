@@ -315,6 +315,7 @@ router.get('/:id', auth, async (req, res, next) => {
       history,
       solutionsUnlocked: reveal,
       maxGameRounds: settings?.defaultMaxRounds || 5,
+      distractorElements: Array.isArray(settings?.distractorElements) ? settings.distractorElements : [],
       testConfig: {
         durationMins,
         canRegulateTimer,

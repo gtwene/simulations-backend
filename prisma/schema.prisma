@@ -65,6 +65,7 @@ model PlatformSettings {
   requireInstructorApproval Boolean      @default(false)
   defaultTestDurationMins   Int          @default(30)
   defaultMaxRounds          Int          @default(5)
+  distractorElements        Json         @default("[]")
   updatedAt                 DateTime     @updatedAt
 }
 
