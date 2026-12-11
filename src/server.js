@@ -10,7 +10,7 @@ app.use(cors({ origin: (process.env.CLIENT_ORIGIN || 'http://localhost:3000').sp
 app.use(express.json({ limit: '2mb' }));
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }));
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'simulationsgh' }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'baobab-simulations' }));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/platform', require('./routes/admin'));
 app.use('/api/simulations', require('./routes/simulations'));
@@ -21,4 +21,4 @@ app.use((err, _req, res, _next) => {
 });
 
 const port = process.env.PORT || 5002;
-app.listen(port, () => console.log(`SimulationsGH API on :${port}`));
+app.listen(port, () => console.log(`Baobab Simulations API on :${port}`));
