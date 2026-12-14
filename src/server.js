@@ -14,6 +14,7 @@ app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'baobab-simulati
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/platform', require('./routes/admin'));
 app.use('/api/simulations', require('./routes/simulations'));
+app.use('/api/rooms', require('./routes/rooms'));
 
 app.use((err, _req, res, _next) => {
   console.error(err);

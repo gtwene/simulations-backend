@@ -36,6 +36,12 @@ enum RunStatus {
   GRADED
 }
 
+enum GameRoomStatus {
+  LOBBY
+  ACTIVE
+  COMPLETED
+}
+
 model User {
   id                 String        @id @default(cuid())
   name               String
@@ -137,4 +143,22 @@ model Run {
 
   @@index([simulationId, userId])
   @@index([recipientId])
+}
+
+model GameRoom {
+  id           String         @id @default(cuid())
+  code         String         @unique
+  simulationId String
+  hostUserId   String
+  level        Int            @default(2)
+  teamCount    Int            @default(3)
+  maxQuarters  Int            @default(4)
+  currentRound Int            @default(1)
+  status       GameRoomStatus @default(LOBBY)
+  teams        Json           @default("[]")
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([simulationId])
+  @@index([hostUserId])
 }
