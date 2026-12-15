@@ -748,4 +748,90 @@ router.delete('/runs/:runId', auth, async (req, res, next) => {
   }
 });
 
+// Generate an OpenAI-assisted executive intro (Rationale Notes, Decisions Taken & Resulting Outcomes)
+router.post('/ai-intro', auth, async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    return res.json({ ok: false, fallback: true, reason: 'OPENAI_API_KEY not configured' });
+  }
+
+  try {
+    const { simTitle, studentName, gameState, memo, testResult } = req.body || {};
+    const rounds = Array.isArray(gameState?.roundsHistory) ? gameState.roundsHistory : [];
+    const simulated = rounds.filter((r) => r.round > 0);
+    const compactRounds = simulated.map((r) => ({
+      quarter: r.round,
+      budget: r.budget,
+      rationale: r.rationale || '',
+      revenue: r.revenue,
+      netProfit: r.netProfit,
+      marketShare: r.marketShare,
+      retentionRate: r.retentionRate,
+      defectionRate: r.defectionRate,
+      aipt: r.aipt,
+      cac: r.cac,
+      clv: r.clv,
+      elementScore: r.elementAudit?.elementScore,
+      elements: r.elementAudit?.selectedElements,
+    }));
+
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content:
+              'You are an academic business & marketing simulation analyst for Baobab Simulations. Write concise, insightful British-English executive summaries. Return ONLY valid JSON with keys: headline, rationaleSummary, decisionsSummary, outcomesSummary.',
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              simulation: simTitle || 'Business Simulation',
+              student: studentName || req.user.name,
+              memo: memo || '',
+              testResult: testResult || null,
+              quartersSimulated: compactRounds,
+            }),
+          },
+        ],
+      }),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      console.error('OpenAI API error:', resp.status, errText);
+      return res.json({ ok: false, fallback: true });
+    }
+
+    const data = await resp.json();
+    const raw = data?.choices?.[0]?.message?.content || '{}';
+    const parsed = JSON.parse(raw);
+    if (!parsed.rationaleSummary || !parsed.decisionsSummary || !parsed.outcomesSummary) {
+      return res.json({ ok: false, fallback: true });
+    }
+
+    res.json({
+      ok: true,
+      summary: {
+        headline: String(parsed.headline || `AI-Assisted Executive Intro — ${simTitle || 'Simulation'}`),
+        rationaleSummary: String(parsed.rationaleSummary),
+        decisionsSummary: String(parsed.decisionsSummary),
+        outcomesSummary: String(parsed.outcomesSummary),
+      },
+    });
+  } catch (err) {
+    console.error('ai-intro error:', err);
+    res.json({ ok: false, fallback: true });
+  }
+});
+
 module.exports = router;
