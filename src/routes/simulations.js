@@ -68,34 +68,78 @@ router.get('/', auth, async (req, res, next) => {
   }
 });
 
-// List instructors & colleagues that a student can submit to
+// List instructors & colleagues that a student can submit to (emails hidden for privacy)
 router.get('/recipients', auth, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim();
     const instructors = await prisma.user.findMany({
       where: {
         role: { in: ['CREATOR', 'ADMIN'] },
-        ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {})
+        ...(q ? { name: { contains: q, mode: 'insensitive' } } : {})
       },
       orderBy: { name: 'asc' },
-      take: 50,
-      select: { id: true, name: true, email: true, role: true }
+      take: 200,
+      select: { id: true, name: true, role: true }
     });
     const colleagues = await prisma.user.findMany({
       where: {
         id: { not: req.user.id },
         role: 'STUDENT',
-        ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {})
+        ...(q ? { name: { contains: q, mode: 'insensitive' } } : {})
       },
       orderBy: { name: 'asc' },
-      take: 50,
-      select: { id: true, name: true, email: true, role: true }
+      take: 200,
+      select: { id: true, name: true, role: true }
     });
     res.json({ instructors, colleagues });
   } catch (err) {
     next(err);
   }
 });
+
+async function resolveRecipientsList({ recipientId, recipientIds, recipientEmail, fallbackCreator }) {
+  const ids = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(recipientIds) ? recipientIds : []),
+        ...(recipientId ? [recipientId] : []),
+      ]
+        .map((x) => String(x || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  const list = [];
+  if (ids.length > 0) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, email: true }
+    });
+    const byId = new Map(users.map((u) => [u.id, u]));
+    for (const id of ids) {
+      const u = byId.get(id);
+      if (u) list.push({ id: u.id, name: u.name, email: u.email });
+    }
+  }
+
+  if (recipientEmail && String(recipientEmail).trim()) {
+    const cleanEmail = String(recipientEmail).toLowerCase().trim();
+    const u = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      select: { id: true, name: true, email: true }
+    });
+    if (u) {
+      if (!list.some((x) => x.id === u.id)) list.push({ id: u.id, name: u.name, email: u.email });
+    } else {
+      list.push({ id: null, name: cleanEmail, email: cleanEmail });
+    }
+  }
+
+  if (list.length === 0 && fallbackCreator) {
+    list.push({ id: fallbackCreator.id, name: fallbackCreator.name, email: fallbackCreator.email });
+  }
+  return list;
+}
 
 // Logged-in user's full submission history + submissions sent to them (as lecturer or colleague)
 router.get('/my-history', auth, async (req, res, next) => {
@@ -380,10 +424,10 @@ router.put('/:id/progress', auth, async (req, res, next) => {
   }
 });
 
-// Submit active draft with Student ID & chosen recipient (creator, another lecturer, or colleague)
+// Submit active draft with Student ID & chosen recipient(s) (creator, lecturers, or multiple colleagues)
 router.post('/:id/submit', auth, async (req, res, next) => {
   try {
-    const { studentName, studentId, recipientId, recipientEmail } = req.body || {};
+    const { studentName, studentId, recipientId, recipientIds, recipientEmail } = req.body || {};
     if (!studentId || !String(studentId).trim()) {
       return res.status(400).json({ error: 'Enter your Student ID.' });
     }
@@ -394,55 +438,63 @@ router.post('/:id/submit', auth, async (req, res, next) => {
     if (!sim || !(await hasAccess(req.user, sim))) return res.status(403).json({ error: 'Not allowed.' });
 
     const run = await getOrCreateDraftRun(sim.id, req.user.id);
-
-    // Resolve recipient: explicit recipientId -> lookup by recipientEmail -> default to simulation creator
-    let resolvedRecipient = null;
-    let finalRecipientEmail = null;
-    let finalRecipientName = null;
-
-    if (recipientId) {
-      resolvedRecipient = await prisma.user.findUnique({
-        where: { id: String(recipientId) },
-        select: { id: true, name: true, email: true }
-      });
-    } else if (recipientEmail && String(recipientEmail).trim()) {
-      const cleanEmail = String(recipientEmail).toLowerCase().trim();
-      resolvedRecipient = await prisma.user.findUnique({
-        where: { email: cleanEmail },
-        select: { id: true, name: true, email: true }
-      });
-      finalRecipientEmail = cleanEmail;
-      finalRecipientName = resolvedRecipient?.name || cleanEmail;
-    }
-
-    if (!resolvedRecipient && !finalRecipientEmail && sim.creator) {
-      resolvedRecipient = sim.creator;
-    }
-
-    if (resolvedRecipient) {
-      finalRecipientEmail = resolvedRecipient.email;
-      finalRecipientName = resolvedRecipient.name;
-    }
+    const recipientsList = await resolveRecipientsList({
+      recipientId,
+      recipientIds,
+      recipientEmail,
+      fallbackCreator: sim.creator
+    });
+    const primary = recipientsList[0] || null;
 
     const priorCount = await prisma.run.count({
       where: { simulationId: sim.id, userId: req.user.id, status: { in: ['SUBMITTED', 'GRADED'] } }
     });
+    const attemptNo = priorCount + 1;
+    const now = new Date();
+    const cleanStudentName = (studentName || req.user.name).trim();
+    const cleanStudentId = String(studentId).trim();
 
     const updated = await prisma.run.update({
       where: { id: run.id },
       data: {
-        studentName: (studentName || req.user.name).trim(),
-        studentId: String(studentId).trim(),
-        recipientId: resolvedRecipient?.id || null,
-        recipientName: finalRecipientName,
-        recipientEmail: finalRecipientEmail,
-        attemptNumber: priorCount + 1,
+        studentName: cleanStudentName,
+        studentId: cleanStudentId,
+        recipientId: primary?.id || null,
+        recipientName: primary?.name || null,
+        recipientEmail: primary?.email || null,
+        attemptNumber: attemptNo,
         status: 'SUBMITTED',
-        submittedAt: new Date()
+        submittedAt: now
       }
     });
 
-    res.json({ run: updated });
+    for (let i = 1; i < recipientsList.length; i += 1) {
+      const extra = recipientsList[i];
+      await prisma.run.create({
+        data: {
+          simulationId: sim.id,
+          userId: req.user.id,
+          studentName: cleanStudentName,
+          studentId: cleanStudentId,
+          answers: run.answers ?? {},
+          verified: run.verified ?? {},
+          state: run.state ?? {},
+          score: run.score ?? null,
+          recipientId: extra?.id || null,
+          recipientName: extra?.name || null,
+          recipientEmail: extra?.email || null,
+          attemptNumber: attemptNo,
+          status: 'SUBMITTED',
+          submittedAt: now
+        }
+      });
+    }
+
+    res.json({
+      run: updated,
+      sentCount: recipientsList.length,
+      recipientNames: recipientsList.map((r) => r.name).filter(Boolean)
+    });
   } catch (err) {
     next(err);
   }
@@ -545,6 +597,7 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
       studentName,
       studentId,
       recipientId,
+      recipientIds,
       recipientEmail,
       forceSubmit = false,
       autoReason = null
@@ -623,30 +676,13 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
     const total = targets.length;
     const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
 
-    let resolvedRecipient = null;
-    let finalRecipientEmail = null;
-    let finalRecipientName = null;
-    if (recipientId) {
-      resolvedRecipient = await prisma.user.findUnique({
-        where: { id: String(recipientId) },
-        select: { id: true, name: true, email: true }
-      });
-    } else if (recipientEmail && String(recipientEmail).trim()) {
-      const cleanEmail = String(recipientEmail).toLowerCase().trim();
-      resolvedRecipient = await prisma.user.findUnique({
-        where: { email: cleanEmail },
-        select: { id: true, name: true, email: true }
-      });
-      finalRecipientEmail = cleanEmail;
-      finalRecipientName = resolvedRecipient?.name || cleanEmail;
-    }
-    if (!resolvedRecipient && !finalRecipientEmail && sim.creator) {
-      resolvedRecipient = sim.creator;
-    }
-    if (resolvedRecipient) {
-      finalRecipientEmail = resolvedRecipient.email;
-      finalRecipientName = resolvedRecipient.name;
-    }
+    const recipientsList = await resolveRecipientsList({
+      recipientId,
+      recipientIds,
+      recipientEmail,
+      fallbackCreator: sim.creator
+    });
+    const primary = recipientsList[0] || null;
 
     const reasonLabel =
       autoReason === 'TIME_UP'
@@ -655,32 +691,61 @@ router.post('/:id/test-submit', auth, async (req, res, next) => {
         ? ' (Auto-submitted: Left exam page/tab)'
         : '';
 
+    const testState = {
+      mode: 'GRADED_TEST',
+      workings,
+      autoReason,
+      testResult: { correct, total, percentage, scoreText: `${correct}/${total}` }
+    };
+    const testFeedback = `Graded Test: ${correct}/${total} (${percentage}%)${reasonLabel}`;
+    const testSubmittedAt = new Date();
+
     const gradedRun = await prisma.run.create({
       data: {
         simulationId: sim.id,
         userId: req.user.id,
-        recipientId: resolvedRecipient?.id || null,
-        recipientName: finalRecipientName,
-        recipientEmail: finalRecipientEmail,
+        recipientId: primary?.id || null,
+        recipientName: primary?.name || null,
+        recipientEmail: primary?.email || null,
         attemptNumber: priorTestRuns.length + 1,
         studentName: (studentName || req.user.name).trim(),
         studentId: studentId ? String(studentId).trim() : null,
         answers,
         verified: verifiedMap,
-        state: {
-          mode: 'GRADED_TEST',
-          workings,
-          autoReason,
-          testResult: { correct, total, percentage, scoreText: `${correct}/${total}` }
-        },
+        state: testState,
         status: 'GRADED',
         score: percentage,
-        feedback: `Graded Test: ${correct}/${total} (${percentage}%)${reasonLabel}`,
+        feedback: testFeedback,
         testLocked: true,
         allowRetake: false,
-        submittedAt: new Date()
+        submittedAt: testSubmittedAt
       }
     });
+
+    for (let i = 1; i < recipientsList.length; i += 1) {
+      const extra = recipientsList[i];
+      await prisma.run.create({
+        data: {
+          simulationId: sim.id,
+          userId: req.user.id,
+          recipientId: extra?.id || null,
+          recipientName: extra?.name || null,
+          recipientEmail: extra?.email || null,
+          attemptNumber: priorTestRuns.length + 1,
+          studentName: (studentName || req.user.name).trim(),
+          studentId: studentId ? String(studentId).trim() : null,
+          answers,
+          verified: verifiedMap,
+          state: testState,
+          status: 'GRADED',
+          score: percentage,
+          feedback: testFeedback,
+          testLocked: true,
+          allowRetake: false,
+          submittedAt: testSubmittedAt
+        }
+      });
+    }
 
     res.json({
       run: gradedRun,
