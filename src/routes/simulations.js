@@ -855,7 +855,7 @@ router.post('/ai-intro', auth, async (req, res) => {
           {
             role: 'system',
             content:
-              'You are an academic business & marketing simulation analyst for Baobab Simulations. Write concise, insightful British-English executive summaries. Return ONLY valid JSON with keys: headline, rationaleSummary, decisionsSummary, outcomesSummary.',
+              'You are an academic business & marketing simulation analyst for Baobab Simulations. Write a concise, cohesive British-English executive summary paragraph (3 to 5 flowing sentences, NOT bullet points or separate sections) that naturally weaves together the student\'s rationale notes, the decisions taken, and the resulting outcomes. Always format all currency amounts in Ghana Cedis (GH₵), never £ or $. Return ONLY valid JSON with keys: headline, narrative.',
           },
           {
             role: 'user',
@@ -880,7 +880,10 @@ router.post('/ai-intro', auth, async (req, res) => {
     const data = await resp.json();
     const raw = data?.choices?.[0]?.message?.content || '{}';
     const parsed = JSON.parse(raw);
-    if (!parsed.rationaleSummary || !parsed.decisionsSummary || !parsed.outcomesSummary) {
+    const narrative =
+      parsed.narrative ||
+      [parsed.rationaleSummary, parsed.decisionsSummary, parsed.outcomesSummary].filter(Boolean).join(' ');
+    if (!narrative) {
       return res.json({ ok: false, fallback: true });
     }
 
@@ -888,9 +891,7 @@ router.post('/ai-intro', auth, async (req, res) => {
       ok: true,
       summary: {
         headline: String(parsed.headline || `AI-Assisted Executive Intro — ${simTitle || 'Simulation'}`),
-        rationaleSummary: String(parsed.rationaleSummary),
-        decisionsSummary: String(parsed.decisionsSummary),
-        outcomesSummary: String(parsed.outcomesSummary),
+        narrative: String(narrative),
       },
     });
   } catch (err) {
