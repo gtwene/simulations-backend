@@ -7,6 +7,7 @@ const prisma = require('../db');
 const { auth, requireApprovedCreator, hasAccess } = require('../middleware/auth');
 const { sanitizeForStudent, findTarget } = require('../utils/content');
 const { checkNumeric } = require('../utils/verify');
+const { extractDocumentContent } = require('../utils/docExtractor');
 
 const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
 const ALLOWED = ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.ppt', '.pptx', '.png', '.jpg', '.jpeg', '.txt'];
@@ -897,6 +898,227 @@ router.post('/ai-intro', auth, async (req, res) => {
   } catch (err) {
     console.error('ai-intro error:', err);
     res.json({ ok: false, fallback: true });
+  }
+});
+
+function slugId(prefix = 'q') {
+  return `${prefix}_${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function normalizeGeneratedQuestions(rawQuestions = []) {
+  return (Array.isArray(rawQuestions) ? rawQuestions : []).map((q, qi) => ({
+    id: String(q?.id || slugId(`q${qi + 1}`)),
+    title: String(q?.title || `Question ${qi + 1}`),
+    scenario: String(q?.scenario || ''),
+    ...(q?.tableData && Array.isArray(q.tableData.headers) && Array.isArray(q.tableData.rows)
+      ? {
+          tableData: {
+            headers: q.tableData.headers.map((h) => String(h)),
+            rows: q.tableData.rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c)) : [])),
+          },
+        }
+      : {}),
+    subQuestions: (Array.isArray(q?.subQuestions) ? q.subQuestions : []).map((s, si) => {
+      const type = s?.type === 'ESSAY' ? 'ESSAY' : 'CALCULATION';
+      return {
+        id: String(s?.id || slugId(`s${si + 1}`)),
+        label: String(s?.label || String.fromCharCode(97 + si)),
+        type,
+        prompt: String(s?.prompt || ''),
+        points: Number(s?.points) || 20,
+        decimalPlaces: Number.isFinite(Number(s?.decimalPlaces)) ? Number(s.decimalPlaces) : 2,
+        formulaHint: String(s?.formulaHint || ''),
+        officialWorking: String(s?.officialWorking || ''),
+        rubricGuide: String(s?.rubricGuide || ''),
+        targets:
+          type === 'CALCULATION'
+            ? (Array.isArray(s?.targets) ? s.targets : []).map((t, ti) => ({
+                id: String(t?.id || slugId(`t${ti + 1}`)),
+                label: String(t?.label || 'Answer'),
+                expectedValue: Number(String(t?.expectedValue ?? 0).replace(/[GH₵%,\s]/gi, '')) || 0,
+                unit: String(t?.unit || ''),
+                ...(t?.tolerance !== undefined ? { tolerance: Number(t.tolerance) || 0.5 } : {}),
+              }))
+            : [],
+      };
+    }),
+  }));
+}
+
+// Parse an uploaded case document / image with AI, learn from existing simulations (especially the 2nd simulation), and save to this simulation
+router.post('/:id/ai-from-document', auth, requireApprovedCreator, async (req, res, next) => {
+  try {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return res.status(400).json({ error: 'OPENAI_API_KEY is not configured on the server.' });
+    }
+
+    const sim = await prisma.simulation.findUnique({
+      where: { id: req.params.id },
+      include: { documents: { orderBy: { createdAt: 'desc' } }, subject: true },
+    });
+    if (!sim) return res.status(404).json({ error: 'Simulation not found.' });
+    if (!canManage(req.user, sim)) return res.status(403).json({ error: 'Not allowed.' });
+
+    const targetDoc = req.body?.documentId
+      ? sim.documents.find((d) => d.id === req.body.documentId)
+      : sim.documents[0];
+    if (!targetDoc) {
+      return res.status(400).json({ error: 'Upload a case study document first.' });
+    }
+
+    const filePath = path.join(UPLOAD_DIR, targetDoc.storedName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'Uploaded file not found on server.' });
+    }
+
+    const extracted = await extractDocumentContent(filePath, targetDoc.filename, targetDoc.mimeType);
+    if (extracted.kind === 'text' && !extracted.text) {
+      return res.status(400).json({ error: 'Could not extract readable text from this file.' });
+    }
+
+    // Load existing simulations as structural exemplars — prioritizing the 2nd simulation
+    const allSims = await prisma.simulation.findMany({
+      where: { id: { not: sim.id } },
+      orderBy: { createdAt: 'asc' },
+      include: { subject: { select: { name: true } } },
+    });
+    const refSim = allSims[1] || allSims[0] || null;
+    const refExample = refSim
+      ? {
+          title: refSim.title,
+          subject: refSim.subject?.name,
+          description: refSim.description,
+          intro: refSim.content?.intro,
+          sampleQuestions: (refSim.content?.questions || []).slice(0, 2),
+          sampleGradedTest: refSim.content?.gradedTest
+            ? {
+                title: refSim.content.gradedTest.title,
+                sampleQuestions: (refSim.content.gradedTest.questions || []).slice(0, 2),
+              }
+            : null,
+        }
+      : null;
+
+    const systemPrompt = `You are an expert university case-study and simulation designer for Baobab Simulations (subjects include Accounting, Finance, Marketing, Management, Economics).
+Study the REFERENCE SIMULATION structure carefully (this is how Baobab Simulations structures case studies, financial tables, calculation questions with exact expected values & units, and graded tests).
+Now read the UPLOADED CASE DOCUMENT thoroughly and convert it into a complete, ready-to-publish simulation in the exact same JSON schema.
+Use Ghana Cedis (GH₵) when currency is unspecified unless the document clearly specifies another currency.
+Compute all expected numeric answers accurately from the figures in the document and show the formula & officialWorking.
+Return ONLY valid JSON with this exact shape:
+{
+  "title": "string",
+  "description": "string (1-2 concise sentences)",
+  "content": {
+    "intro": "string (rich case background & key figures)",
+    "questions": [
+      {
+        "title": "string",
+        "scenario": "string",
+        "tableData": { "headers": ["Col1", "Col2"], "rows": [["val1", "val2"]] },
+        "subQuestions": [
+          {
+            "label": "a",
+            "type": "CALCULATION",
+            "prompt": "string",
+            "points": 20,
+            "decimalPlaces": 2,
+            "formulaHint": "string",
+            "officialWorking": "string",
+            "rubricGuide": "",
+            "targets": [{ "label": "string", "expectedValue": 0, "unit": "GH₵ or % or days or units", "tolerance": 0.5 }]
+          }
+        ]
+      }
+    ],
+    "gradedTest": {
+      "title": "string",
+      "questions": [ ...same question shape with 2-5 test questions... ]
+    }
+  }
+}`;
+
+    const userParts = [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          targetSubject: sim.subject?.name || 'General',
+          uploadedFilename: targetDoc.filename,
+          referenceSimulationExemplar: refExample,
+          documentText: extracted.kind === 'text' ? extracted.text.slice(0, 28000) : 'See attached image.',
+        }),
+      },
+    ];
+    if (extracted.kind === 'image' && extracted.dataUrl) {
+      userParts.push({ type: 'image_url', image_url: { url: extracted.dataUrl } });
+    }
+
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.25,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userParts },
+        ],
+      }),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text();
+      console.error('OpenAI ai-from-document error:', resp.status, errText);
+      return res.status(502).json({ error: 'AI service failed to process the document. Please try again.' });
+    }
+
+    const data = await resp.json();
+    const parsed = JSON.parse(data?.choices?.[0]?.message?.content || '{}');
+    const rawContent = parsed.content || {};
+    const normalizedQuestions = normalizeGeneratedQuestions(rawContent.questions || []);
+    if (normalizedQuestions.length === 0) {
+      return res.status(422).json({ error: 'AI could not extract questions from this document. Try a clearer case document.' });
+    }
+
+    const nextContent = {
+      ...(sim.content && typeof sim.content === 'object' ? sim.content : {}),
+      intro: String(rawContent.intro || sim.content?.intro || ''),
+      questions: normalizedQuestions,
+      ...(rawContent.gradedTest?.questions?.length
+        ? {
+            gradedTest: {
+              title: String(rawContent.gradedTest.title || `${parsed.title || sim.title} — Graded Test`),
+              questions: normalizeGeneratedQuestions(rawContent.gradedTest.questions),
+            },
+          }
+        : {}),
+    };
+
+    const nextTitle = String(parsed.title || sim.title || targetDoc.filename.replace(/\.[^.]+$/, ''));
+    const nextDescription = String(parsed.description || sim.description || '');
+
+    const updated = await prisma.simulation.update({
+      where: { id: sim.id },
+      data: {
+        title: nextTitle,
+        description: nextDescription,
+        content: nextContent,
+      },
+      include: { documents: true, subject: true },
+    });
+
+    res.json({
+      ok: true,
+      simulation: updated,
+      referenceUsed: refSim?.title || null,
+    });
+  } catch (err) {
+    next(err);
   }
 });
 
