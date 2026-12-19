@@ -984,13 +984,13 @@ router.post('/:id/ai-from-document', auth, requireApprovedCreator, async (req, r
       return res.status(400).json({ error: 'Could not extract readable text from this file.' });
     }
 
-    // Load existing simulations as structural exemplars — prioritizing the 2nd simulation
+    // Load existing simulations as structural exemplars — juxtaposing to the 1st simulation
     const allSims = await prisma.simulation.findMany({
       where: { id: { not: sim.id } },
       orderBy: { createdAt: 'asc' },
       include: { subject: { select: { name: true } } },
     });
-    const refSim = allSims[1] || allSims[0] || null;
+    const refSim = allSims[0] || null;
     const refExample = refSim
       ? {
           title: refSim.title,
@@ -1016,7 +1016,7 @@ router.post('/:id/ai-from-document', auth, requireApprovedCreator, async (req, r
 
     const systemPrompt = `You are an expert university case-study and simulation designer for Baobab Simulations (subjects include Accounting, Finance, Marketing, Management, Economics).
 Study the REFERENCE SIMULATION structure carefully (this is how Baobab Simulations structures case studies, financial tables, calculation questions with exact expected values & units, and graded tests).
-Now read the UPLOADED CASE DOCUMENT thoroughly and convert it into a complete, ready-to-publish simulation in the exact same JSON schema.
+Now read the UPLOADED CASE DOCUMENT thoroughly and convert it into a complete, ready-to-publish simulation in the exact same JSON schema, including a custom Decision Game tailored specifically to the uploaded document's subject (${sim.subject?.name || 'General'}) and ${tier} difficulty tier.
 Target Difficulty Tier: ${tier}. ${tierGuidance}
 Use Ghana Cedis (GH₵) when currency is unspecified unless the document clearly specifies another currency.
 Compute all expected numeric answers accurately from the figures in the document and show the formula & officialWorking.
@@ -1049,9 +1049,25 @@ Return ONLY valid JSON with this exact shape:
     "gradedTest": {
       "title": "string",
       "questions": [ ...same question shape with 2-5 test questions... ]
+    },
+    "decisionGame": {
+      "title": "string (e.g. Accounting & Working Capital Decision Simulation)",
+      "tagline": "string (1-sentence strategic challenge for this subject & case)",
+      "budgetCeiling": 150000,
+      "maxRounds": 4,
+      "departments": [
+        { "key": "dept_1", "title": "string (domain-specific decision area)", "subtitle": "string (concise impact description)", "effect": "product" }
+      ],
+      "initiatives": [
+        { "id": "init_1", "name": "string (strategic initiative)", "cost": 25000, "description": "string", "impact": "string (e.g. +3.5% margin & efficiency)" }
+      ],
+      "quarters": [
+        { "round": 1, "title": "string", "objective": "string", "challenge": "string", "externalEvent": "string" }
+      ]
     }
   }
-}`;
+}
+For decisionGame.departments (6 to 8 items), each "effect" MUST be one of: "acquisition", "retention", "care", "social", "brand", "product", "partnerships", "analytics". Provide 4 items in decisionGame.quarters (round 1..4) and 3-5 items in decisionGame.initiatives.`;
 
     const userParts = [
       {
@@ -1101,11 +1117,46 @@ Return ONLY valid JSON with this exact shape:
       return res.status(422).json({ error: 'AI could not extract questions from this document. Try a clearer case document.' });
     }
 
+    const rawDg = rawContent.decisionGame;
+    const normalizedDecisionGame =
+      rawDg && Array.isArray(rawDg.departments) && rawDg.departments.length > 0
+        ? {
+            tier,
+            title: String(rawDg.title || `${parsed.title || sim.title} — Decision Simulation`),
+            tagline: String(rawDg.tagline || ''),
+            budgetCeiling: Number(rawDg.budgetCeiling) || 150000,
+            maxRounds: Math.min(8, Math.max(1, Number(rawDg.maxRounds) || 4)),
+            departments: rawDg.departments.map((d, i) => ({
+              key: String(d?.key || `dept_${i + 1}`).replace(/[^a-zA-Z0-9_]/g, '_'),
+              title: String(d?.title || `Decision Area ${i + 1}`),
+              subtitle: String(d?.subtitle || ''),
+              effect: ['acquisition', 'retention', 'care', 'social', 'brand', 'product', 'partnerships', 'analytics'].includes(d?.effect)
+                ? d.effect
+                : 'product',
+            })),
+            initiatives: (Array.isArray(rawDg.initiatives) ? rawDg.initiatives : []).map((init, i) => ({
+              id: String(init?.id || `init_${i + 1}`).replace(/[^a-zA-Z0-9_]/g, '_'),
+              name: String(init?.name || `Initiative ${i + 1}`),
+              cost: Math.max(1000, Number(init?.cost) || 20000),
+              description: String(init?.description || ''),
+              impact: String(init?.impact || ''),
+            })),
+            quarters: (Array.isArray(rawDg.quarters) ? rawDg.quarters : []).map((qItem, i) => ({
+              round: Number(qItem?.round) || i + 1,
+              title: String(qItem?.title || `Quarter ${i + 1}`),
+              objective: String(qItem?.objective || ''),
+              challenge: String(qItem?.challenge || ''),
+              externalEvent: String(qItem?.externalEvent || ''),
+            })),
+          }
+        : undefined;
+
     const nextContent = {
       ...(sim.content && typeof sim.content === 'object' ? sim.content : {}),
       tier,
       intro: String(rawContent.intro || sim.content?.intro || ''),
       questions: normalizedQuestions,
+      ...(normalizedDecisionGame ? { decisionGame: normalizedDecisionGame } : {}),
       ...(rawContent.gradedTest?.questions?.length
         ? {
             gradedTest: {
