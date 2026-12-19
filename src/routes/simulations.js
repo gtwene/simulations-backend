@@ -384,10 +384,31 @@ router.get('/:id', auth, async (req, res, next) => {
 // Server-side verification: returns only correct/incorrect
 router.post('/:id/verify', auth, async (req, res, next) => {
   try {
-    const { questionId, subId, targetId, value } = req.body || {};
+    const { questionId, subId, targetId, value, selected } = req.body || {};
     const sim = await prisma.simulation.findUnique({ where: { id: req.params.id } });
     if (!sim || !(await hasAccess(req.user, sim))) return res.status(403).json({ error: 'Not allowed.' });
     const { s, t } = findTarget(sim.content, questionId, subId, targetId);
+
+    if (s && s.type === 'MULTI_SELECT' && Array.isArray(s.correctOptions)) {
+      const picked = Array.from(new Set((Array.isArray(selected) ? selected : Array.isArray(value) ? value : []).map(String)));
+      const correctSet = new Set(s.correctOptions.map(String));
+      const correctCount = picked.filter((x) => correctSet.has(x)).length;
+      const wrongCount = picked.filter((x) => !correctSet.has(x)).length;
+      const isCorrect = correctCount === correctSet.size && wrongCount === 0;
+
+      const run = await getOrCreateDraftRun(sim.id, req.user.id);
+      const key = `select::${questionId}::${subId}`;
+      const result = { isCorrect, correctCount, totalCorrect: correctSet.size, wrongCount };
+      await prisma.run.update({
+        where: { id: run.id },
+        data: {
+          answers: { ...(run.answers || {}), [key]: picked },
+          verified: { ...(run.verified || {}), [key]: result }
+        }
+      });
+      return res.json(result);
+    }
+
     if (!t) return res.status(404).json({ error: 'Target not found.' });
     const isCorrect = checkNumeric(value, t.expectedValue, s.decimalPlaces ?? 2, {
       altValues: t.altValues, tolerance: s.tolerance

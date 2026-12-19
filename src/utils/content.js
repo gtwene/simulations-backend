@@ -8,6 +8,7 @@ function stripQuestions(questions) {
     (q.subQuestions || []).forEach((s) => {
       delete s.officialWorking;
       delete s.rubricGuide;
+      delete s.correctOptions;
       (s.targets || []).forEach((t) => { delete t.expectedValue; delete t.altValues; });
     })
   );
