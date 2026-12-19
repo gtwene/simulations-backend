@@ -960,8 +960,15 @@ router.post('/:id/ai-from-document', auth, requireApprovedCreator, async (req, r
     if (!sim) return res.status(404).json({ error: 'Simulation not found.' });
     if (!canManage(req.user, sim)) return res.status(403).json({ error: 'Not allowed.' });
 
-    const targetDoc = req.body?.documentId
-      ? sim.documents.find((d) => d.id === req.body.documentId)
+    const { targetDocId, documentId, tier: reqTier } = req.body || {};
+    const tier = ['Basic', 'Intermediate', 'Expert'].includes(reqTier)
+      ? reqTier
+      : ['Basic', 'Intermediate', 'Expert'].includes(sim.content?.tier)
+      ? sim.content.tier
+      : 'Basic';
+
+    const targetDoc = (documentId || targetDocId)
+      ? sim.documents.find((d) => d.id === (documentId || targetDocId))
       : sim.documents[0];
     if (!targetDoc) {
       return res.status(400).json({ error: 'Upload a case study document first.' });
@@ -1000,9 +1007,17 @@ router.post('/:id/ai-from-document', auth, requireApprovedCreator, async (req, r
         }
       : null;
 
+    const tierGuidance =
+      tier === 'Expert'
+        ? 'EXPERT level: Design rigorous, multi-step quantitative and strategic analysis questions with minimal formula hints, complex multi-variable calculations, and an advanced Graded Test.'
+        : tier === 'Intermediate'
+        ? 'INTERMEDIATE level: Design multi-step analytical and calculation questions requiring table interpretation, moderate formula hints, and a balanced Graded Test.'
+        : 'BASIC level: Design foundational, accessible questions with clear step-by-step prompts, helpful formula hints, and a straightforward Graded Test.';
+
     const systemPrompt = `You are an expert university case-study and simulation designer for Baobab Simulations (subjects include Accounting, Finance, Marketing, Management, Economics).
 Study the REFERENCE SIMULATION structure carefully (this is how Baobab Simulations structures case studies, financial tables, calculation questions with exact expected values & units, and graded tests).
 Now read the UPLOADED CASE DOCUMENT thoroughly and convert it into a complete, ready-to-publish simulation in the exact same JSON schema.
+Target Difficulty Tier: ${tier}. ${tierGuidance}
 Use Ghana Cedis (GH₵) when currency is unspecified unless the document clearly specifies another currency.
 Compute all expected numeric answers accurately from the figures in the document and show the formula & officialWorking.
 Return ONLY valid JSON with this exact shape:
@@ -1043,6 +1058,7 @@ Return ONLY valid JSON with this exact shape:
         type: 'text',
         text: JSON.stringify({
           targetSubject: sim.subject?.name || 'General',
+          targetTier: tier,
           uploadedFilename: targetDoc.filename,
           referenceSimulationExemplar: refExample,
           documentText: extracted.kind === 'text' ? extracted.text.slice(0, 28000) : 'See attached image.',
@@ -1087,6 +1103,7 @@ Return ONLY valid JSON with this exact shape:
 
     const nextContent = {
       ...(sim.content && typeof sim.content === 'object' ? sim.content : {}),
+      tier,
       intro: String(rawContent.intro || sim.content?.intro || ''),
       questions: normalizedQuestions,
       ...(rawContent.gradedTest?.questions?.length
