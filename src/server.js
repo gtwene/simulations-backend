@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors({ origin: (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(','), credentials: true }));
 app.use(express.json({ limit: '2mb' }));
