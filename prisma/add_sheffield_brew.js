@@ -88,11 +88,12 @@ const GRADED_TEST = {
 };
 
 const DECISION_GAME = {
+  gameType: 'sheffield_baobab',
   tier: 'Expert',
-  title: 'Sheffield Brew Ghana — Strategic Marketing Plan Simulation',
-  tagline: 'Execute a 4-section SOSTAC Strategic Marketing Plan for UK craft beer entry into Ghana',
-  budgetCeiling: 150000,
-  maxRounds: 4,
+  title: 'Sheffield Brew Ghana — Baobab 9-Stage Decision Game',
+  tagline: 'Progressive Level 1–3 Strategic Marketing Entry Simulation (SOSTAC → Currency Shock → Analytics)',
+  budgetCeiling: 5000000,
+  maxRounds: 9,
   departments: [
     { key: 'sb_regulatory_intel', title: 'Regulatory & Market Intelligence (PESTEL / FDA / GSA)', subtitle: 'Secures FDA/GSA/GRA compliance and macro risk mitigation.', effect: 'care' },
     { key: 'sb_distributor_partners', title: 'Local Distributor & Joint Venture Partnerships', subtitle: 'Builds urban channel reach across Accra, Kumasi & Takoradi.', effect: 'partnerships' },
