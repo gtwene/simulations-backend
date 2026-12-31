@@ -1211,4 +1211,82 @@ For decisionGame.departments (6 to 8 items), each "effect" MUST be one of: "acqu
   }
 });
 
+// Simple bounded in-memory cache for generated TTS MP3 buffers
+const ttsAudioCache = new Map();
+const TTS_ALLOWED_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']);
+
+// POST /api/simulations/tts — Generate natural neural speech via OpenAI Audio API
+router.post('/tts', auth, async (req, res) => {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'OPENAI_API_KEY is not configured', fallback: true });
+  }
+
+  try {
+    const rawText = String(req.body?.text || '').replace(/\s+/g, ' ').trim();
+    if (!rawText) {
+      return res.status(400).json({ error: 'Text is required for speech synthesis.' });
+    }
+
+    const input = rawText.slice(0, 4096);
+    const reqVoice = String(req.body?.voice || 'nova').toLowerCase();
+    const voice = TTS_ALLOWED_VOICES.has(reqVoice) ? reqVoice : 'nova';
+    const rawSpeed = Number(req.body?.speed);
+    const speed = Number.isFinite(rawSpeed) ? Math.min(2, Math.max(0.5, rawSpeed)) : 1;
+
+    const cacheKey = `${voice}::${speed}::${input}`;
+    if (ttsAudioCache.has(cacheKey)) {
+      const cached = ttsAudioCache.get(cacheKey);
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('X-TTS-Cache', 'hit');
+      return res.send(cached);
+    }
+
+    const preferredModel = process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts';
+    const modelsToTry = preferredModel === 'tts-1' ? ['tts-1'] : [preferredModel, 'tts-1'];
+
+    let audioBuffer = null;
+    let lastErr = '';
+
+    for (const model of modelsToTry) {
+      const resp = await fetch('https://api.openai.com/v1/audio/speech', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          voice,
+          input,
+          speed,
+          response_format: 'mp3',
+        }),
+      });
+
+      if (resp.ok) {
+        const arrBuf = await resp.arrayBuffer();
+        audioBuffer = Buffer.from(arrBuf);
+        break;
+      }
+      lastErr = await resp.text().catch(() => `HTTP ${resp.status}`);
+    }
+
+    if (!audioBuffer) {
+      return res.status(502).json({ error: 'OpenAI TTS failed', detail: lastErr.slice(0, 200), fallback: true });
+    }
+
+    if (ttsAudioCache.size >= 40) {
+      const oldestKey = ttsAudioCache.keys().next().value;
+      ttsAudioCache.delete(oldestKey);
+    }
+    ttsAudioCache.set(cacheKey, audioBuffer);
+
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.send(audioBuffer);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'TTS generation failed', fallback: true });
+  }
+});
+
 module.exports = router;
