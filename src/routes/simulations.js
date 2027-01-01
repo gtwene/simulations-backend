@@ -1242,7 +1242,7 @@ router.post('/tts', auth, async (req, res) => {
       return res.send(cached);
     }
 
-    const preferredModel = process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts';
+    const preferredModel = process.env.OPENAI_TTS_MODEL || 'tts-1';
     const modelsToTry = preferredModel === 'tts-1' ? ['tts-1'] : [preferredModel, 'tts-1'];
 
     let audioBuffer = null;
